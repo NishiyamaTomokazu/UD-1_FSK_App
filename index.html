@@ -89,9 +89,13 @@
   .led.blue { background: var(--blue); }
   .led.off { background: #4a5162; }
   .led.sent { outline: 4px solid rgba(0,0,0,.18); outline-offset: 2px; }
+<<<<<<< HEAD
   .progrow { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-top: 10px; }
   .prog.run { background: #e07b00; }
   .prog { width: 100%; padding: 16px 10px; font-size: 18px; font-weight: 800; color: #fff; background: #6b4fd8;
+=======
+  .prog { width: 100%; margin-top: 10px; padding: 16px 10px; font-size: 18px; font-weight: 800; color: #fff; background: #6b4fd8;
+>>>>>>> 1a4b7d16cbe07925097dc4a2fb42b4e0de8b88de
     display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .prog small { font-size: 11px; font-weight: 500; opacity: .85; font-family: ui-monospace, Menlo, Consolas, monospace; }
   .txinfo { margin-top: 12px; font-size: 14px; color: var(--sub); min-height: 1.4em; }
@@ -167,12 +171,18 @@
         <button class="led blue"  data-color="4" disabled>青<small>[248,240,4]</small></button>
         <button class="led off"   data-color="0" disabled>消灯<small>[248,240,0]</small></button>
       </div>
+<<<<<<< HEAD
       <div class="progrow">
         <button id="btnProgram" class="prog" disabled>プログラム送信<small>[253,1,1,…] [253,1,2,…]</small></button>
         <button id="btnRun" class="prog run" disabled>実行<small>[253,2]</small></button>
       </div>
       <div id="txinfo" class="txinfo">&nbsp;</div>
       <p class="hint">1パケットの送信に約1.2秒かかります（19バイトのパケット約0.65秒＋間隔0.5秒）。プログラム送信は2パケットで約2.3秒です。「実行」は書き込んだプログラムを動かします（実行中は光センサの値が届きません）。続けて押した分は順番に送られます。</p>
+=======
+      <button id="btnProgram" class="prog" disabled>プログラム送信<small>[253,1,1,…] [253,1,2,…]（2パケット）</small></button>
+      <div id="txinfo" class="txinfo">&nbsp;</div>
+      <p class="hint">1パケットの送信に約1.2秒かかります（19バイトのパケット約0.65秒＋間隔0.5秒）。プログラム送信は2パケットで約2.3秒です。続けて押した分は順番に送られます。</p>
+>>>>>>> 1a4b7d16cbe07925097dc4a2fb42b4e0de8b88de
     </section>
 
     <!-- 入力レベル -->
@@ -241,7 +251,11 @@
     btnStart: $('btnStart'), btnStop: $('btnStop'),
     value: $('value'), bar: $('bar'), sensorState: $('sensorState'), interval: $('interval'),
     statCount: $('statCount'), statBytes: $('statBytes'), statErr: $('statErr'), statErrBox: $('statErrBox'),
+<<<<<<< HEAD
     txinfo: $('txinfo'), btnProgram: $('btnProgram'), btnRun: $('btnRun'), lv: $('lv'), th: $('th'), lvText: $('lvText'), toneText: $('toneText'),
+=======
+    txinfo: $('txinfo'), btnProgram: $('btnProgram'), lv: $('lv'), th: $('th'), lvText: $('lvText'), toneText: $('toneText'),
+>>>>>>> 1a4b7d16cbe07925097dc4a2fb42b4e0de8b88de
     thSlider: $('thSlider'), thText: $('thText'), raw: $('raw'), log: $('log'), spark: $('spark'), toast: $('toast'),
   };
   const ledButtons = [...document.querySelectorAll('.led')];
@@ -277,7 +291,11 @@
     els.status.classList.toggle('on', on);
     els.statusText.textContent = on ? '接続中' : '未接続';
     els.btnConnect.textContent = on ? '切断する' : '接続する';
+<<<<<<< HEAD
     for (const b of [els.btnHello, els.btnStart, els.btnStop, els.btnProgram, els.btnRun, ...ledButtons]) b.disabled = !on;
+=======
+    for (const b of [els.btnHello, els.btnStart, els.btnStop, els.btnProgram, ...ledButtons]) b.disabled = !on;
+>>>>>>> 1a4b7d16cbe07925097dc4a2fb42b4e0de8b88de
     if (!on) { measuring = false; updateSensorState(); }
   }
 
@@ -350,9 +368,12 @@
     });
   };
 
+<<<<<<< HEAD
   // 実行 (マイコンは実行中、iPadからの受信と光センサの値の送信を止める。終わるとピッと鳴る)
   els.btnRun.onclick = () => sendCmd(CMD.run, '実行');
 
+=======
+>>>>>>> 1a4b7d16cbe07925097dc4a2fb42b4e0de8b88de
   // ---------- 光センサ ----------
   let measuring = false;
   let lastValueAt = 0;
