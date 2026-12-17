@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>UD-1 FSK 通信テスト</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%232f6fde%22/%3E%3Cpath d=%22M5 16q3-8 6 0t6 0 6 0 5-4%22 stroke=%22white%22 stroke-width=%223%22 fill=%22none%22/%3E%3C/svg%3E">
+<script>
+  // このページは FSK のテスト用。Windows / ChromeOS の Chrome でも HID ではなく FSK を使う。
+  // (comm.js は読み込み時に ?comm= を見るので、モジュールより先にURLを書き換える)
+  (function () {
+    var p = new URLSearchParams(location.search);
+    if (!p.get('comm')) {
+      p.set('comm', 'fsk');
+      history.replaceState(null, '', location.pathname + '?' + p.toString() + location.hash);
+    }
+  })();
+</script>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --ink: #1d2330;
+    --sub: #677085;
+    --line: #e1e4ea;
+    --accent: #2f6fde;
+    --ok: #1f9d55;
+    --warn: #d98a00;
+    --ng: #d23b3b;
+    --red: #e53935;
+    --green: #2e9e46;
+    --blue: #2f63d8;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+    -webkit-text-size-adjust: 100%; }
+  body { padding: max(16px, env(safe-area-inset-top)) 16px 24px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .02em; }
+  .status { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    background: #e9ecf1; color: var(--sub); font-size: 14px; font-weight: 600; }
+  .status .dot { width: 10px; height: 10px; border-radius: 50%; background: #a9b0bd; }
+  .status.on { background: #e3f4ea; color: var(--ok); }
+  .status.on .dot { background: var(--ok); }
+  .mode { font-size: 13px; color: var(--sub); }
+  .spacer { flex: 1; }
+
+  .grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; color: var(--sub); font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .card h2 .cmd { font-weight: 500; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #8a92a3; }
+  .full { grid-column: 1 / -1; }
+
+  button { font: inherit; border: none; border-radius: 12px; cursor: pointer; touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent; transition: transform .05s, filter .15s, opacity .15s; }
+  button:active { transform: scale(.97); }
+  button:disabled { opacity: .45; cursor: default; transform: none; }
+  .btn { padding: 12px 18px; font-size: 16px; font-weight: 700; background: #e9edf4; color: var(--ink); }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+  /* 光センサ */
+  .sensor-top { display: flex; align-items: flex-end; gap: 16px; }
+  .value { font-size: 84px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; min-width: 2.2ch; }
+  .value.stale { color: #b7bdc9; }
+  .value-sub { padding-bottom: 10px; color: var(--sub); font-size: 14px; line-height: 1.6; }
+  .bar { height: 16px; border-radius: 8px; background: #edf0f5; overflow: hidden; margin: 14px 0 6px; }
+  .bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, #3c4a66, #f2c14e); transition: width .25s; }
+  .scale { display: flex; justify-content: space-between; font-size: 12px; color: #9aa1b0; }
+  canvas#spark { width: 100%; height: 90px; display: block; margin-top: 12px; border-radius: 8px; background: #fafbfc; border: 1px solid var(--line); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .stat { background: #f6f7fa; border-radius: 10px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--sub); }
+  .stat.bad b { color: var(--ng); }
+
+  /* LED */
+  .leds { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .led { padding: 22px 10px; font-size: 20px; font-weight: 800; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .led small { font-size: 11px; font-weight: 500; opacity: .85; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .led.red { background: var(--red); }
+  .led.green { background: var(--green); }
+  .led.blue { background: var(--blue); }
+  .led.off { background: #4a5162; }
+  .led.sent { outline: 4px solid rgba(0,0,0,.18); outline-offset: 2px; }
+  .txinfo { margin-top: 12px; font-size: 14px; color: var(--sub); min-height: 1.4em; }
+  .txinfo.busy { color: var(--warn); font-weight: 700; }
+
+  /* 入力レベル */
+  .meter { position: relative; height: 14px; border-radius: 7px; background: #edf0f5; overflow: hidden; }
+  .meter > .lv { height: 100%; width: 0%; background: var(--accent); transition: width .08s; }
+  .meter > .th { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ng); }
+  .tone { font-weight: 700; font-variant-numeric: tabular-nums; }
+  label.th-label { font-size: 14px; color: var(--sub); display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  input[type=range] { flex: 1; }
+
+  /* ログ */
+  .log { height: 220px; overflow-y: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px;
+    background: #12161f; color: #cfd6e4; border-radius: 10px; padding: 10px; line-height: 1.55; }
+  .log .t { color: #6f7a90; }
+  .log .tx { color: #8ab4ff; }
+  .log .rx { color: #7ee2a8; }
+  .log .err { color: #ff8f8f; }
+  .log .info { color: #e6c27a; }
+  .raw { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; color: var(--sub); word-break: break-all; min-height: 1.5em; }
+  .hint { font-size: 13px; color: var(--sub); line-height: 1.6; margin: 10px 0 0; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #1d2330; color: #fff;
+    padding: 10px 16px; border-radius: 10px; font-size: 15px; opacity: 0; pointer-events: none; transition: all .2s; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>UD-1 FSK 通信テスト</h1>
+    <span id="status" class="status"><span class="dot"></span><span id="statusText">未接続</span></span>
+    <span id="mode" class="mode"></span>
+    <span class="spacer"></span>
+    <button id="btnConnect" class="btn primary">接続する</button>
+    <button id="btnHello" class="btn" disabled>接続確認（紫）</button>
+  </header>
+
+  <div class="grid">
+
+    <!-- 光センサ -->
+    <section class="card">
+      <h2>光センサ <span class="cmd">受信 [244, 値]</span></h2>
+      <div class="sensor-top">
+        <div id="value" class="value stale">--</div>
+        <div class="value-sub">
+          <div id="sensorState">測定していません</div>
+          <div id="interval">&nbsp;</div>
+        </div>
+      </div>
+      <div class="bar"><div id="bar"></div></div>
+      <div class="scale"><span>0（暗い）</span><span>50</span><span>99（明るい）</span></div>
+      <canvas id="spark"></canvas>
+      <div class="row" style="margin-top:12px">
+        <button id="btnStart" class="btn primary" disabled>測定開始 <small style="font-weight:500">[253,6]</small></button>
+        <button id="btnStop" class="btn" disabled>測定停止 <small style="font-weight:500">[253,7]</small></button>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="statCount">0</b><span>受信した値</span></div>
+        <div class="stat"><b id="statBytes">0</b><span>受信バイト</span></div>
+        <div class="stat" id="statErrBox"><b id="statErr">0</b><span>ストップビット異常</span></div>
+      </div>
+    </section>
+
+    <!-- LED -->
+    <section class="card">
+      <h2>LED <span class="cmd">送信 [248, 240, 色]</span></h2>
+      <div class="leds">
+        <button class="led red"   data-color="1" disabled>赤<small>[248,240,1]</small></button>
+        <button class="led green" data-color="2" disabled>緑<small>[248,240,2]</small></button>
+        <button class="led blue"  data-color="4" disabled>青<small>[248,240,4]</small></button>
+        <button class="led off"   data-color="0" disabled>消灯<small>[248,240,0]</small></button>
+      </div>
+      <div id="txinfo" class="txinfo">&nbsp;</div>
+      <p class="hint">1回の送信に約1.2秒かかります（19バイトのパケット約0.65秒＋間隔0.5秒）。続けて押した分は順番に送られます。</p>
+    </section>
+
+    <!-- 入力レベル -->
+    <section class="card">
+      <h2>マイク入力レベル</h2>
+      <div class="meter"><div id="lv" class="lv"></div><div id="th" class="th"></div></div>
+      <div class="row" style="margin-top:8px; font-size:14px; color:var(--sub)">
+        <span>レベル <span id="lvText" class="tone">-</span></span>
+        <span>トーン <span id="toneText" class="tone">-</span></span>
+      </div>
+      <label class="th-label">しきい値
+        <input id="thSlider" type="range" min="0" max="100" step="1">
+        <span id="thText" class="tone" style="min-width:4.5em; text-align:right"></span>
+      </label>
+      <p class="hint">マイコンが送信していないときに「無音」、送信中に「0」「1」になっていれば受信できています。無音のはずなのに 0/1 が出るときはしきい値を上げ、送信中なのに無音のときは下げてください。</p>
+    </section>
+
+    <!-- 受信バイト -->
+    <section class="card">
+      <h2>受信したバイト（新しい順・最大30個）</h2>
+      <div id="raw" class="raw">-</div>
+      <p class="hint">[244, 値] の組を光センサの値として表示します。値が 0〜99 以外のときは採用しません。</p>
+    </section>
+
+    <!-- ログ -->
+    <section class="card full">
+      <h2 style="justify-content:space-between">ログ <button id="btnClear" class="btn" style="padding:4px 10px; font-size:13px">消去</button></h2>
+      <div id="log" class="log"></div>
+    </section>
+
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script type="module">
+  import { comm } from './js/comm/comm.js';
+  import { CONFIG as FSK_CONFIG } from './js/comm/fsk.js';
+
+  window.comm = comm;   // 確認用 (開発者ツールから使える)
+
+  // ---------- コマンド ----------
+  const CMD = {
+    hello: [253, 5],          // 接続確認 (紫に光ってピッと鳴る)
+    start: [253, 6],          // 光センサの値の送信開始
+    stop:  [253, 7],          // 光センサの値の送信停止
+    led: (c) => [248, 240, c],// LED: 赤1 緑2 青4 消灯0
+  };
+  const SENSOR_HEAD = 244;    // マイコン → iPad: [244, 値]
+  const SENSOR_MAX = 99;      // 値は ADC÷41 なので 0〜99
+  const STALE_MS = 1500;      // これ以上届かなければ「受信待ち」
+
+  // ---------- 要素 ----------
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    status: $('status'), statusText: $('statusText'), mode: $('mode'),
+    btnConnect: $('btnConnect'), btnHello: $('btnHello'),
+    btnStart: $('btnStart'), btnStop: $('btnStop'),
+    value: $('value'), bar: $('bar'), sensorState: $('sensorState'), interval: $('interval'),
+    statCount: $('statCount'), statBytes: $('statBytes'), statErr: $('statErr'), statErrBox: $('statErrBox'),
+    txinfo: $('txinfo'), lv: $('lv'), th: $('th'), lvText: $('lvText'), toneText: $('toneText'),
+    thSlider: $('thSlider'), thText: $('thText'), raw: $('raw'), log: $('log'), spark: $('spark'), toast: $('toast'),
+  };
+  const ledButtons = [...document.querySelectorAll('.led')];
+
+  els.mode.textContent = comm.mode === 'fsk' ? '方式: FSK（音声）' : `方式: ${comm.mode.toUpperCase()}（このページはFSK用です）`;
+
+  // ---------- ログ ----------
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  function now() {
+    const d = new Date();
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+  }
+  function log(text, cls = 'info') {
+    const line = document.createElement('div');
+    line.innerHTML = `<span class="t">${now()}</span> <span class="${cls}"></span>`;
+    line.lastChild.textContent = text;
+    els.log.appendChild(line);
+    while (els.log.childNodes.length > 400) els.log.removeChild(els.log.firstChild);
+    els.log.scrollTop = els.log.scrollHeight;
+  }
+  $('btnClear').onclick = () => { els.log.innerHTML = ''; };
+
+  let toastTimer = 0;
+  function toast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove('show'), 1800);
+  }
+
+  // ---------- 接続 ----------
+  function setConnected(on) {
+    els.status.classList.toggle('on', on);
+    els.statusText.textContent = on ? '接続中' : '未接続';
+    els.btnConnect.textContent = on ? '切断する' : '接続する';
+    for (const b of [els.btnHello, els.btnStart, els.btnStop, ...ledButtons]) b.disabled = !on;
+    if (!on) { measuring = false; updateSensorState(); }
+  }
+
+  els.btnConnect.onclick = async () => {
+    if (comm.connected) {
+      await comm.disconnect();
+      log('切断しました');
+      return;
+    }
+    // connect() はクリックの中ですぐ呼ぶこと (iPad のマイク許可の制約)
+    const ok = await comm.connect();
+    if (ok) {
+      log(`接続しました（${comm.productName}、サンプリング ${comm.transport.audioCtx ? comm.transport.audioCtx.sampleRate : '-'}Hz）`);
+    } else {
+      const e = comm.lastError;
+      log(`接続できませんでした: ${e ? (e.name + ' ' + e.message) : '不明なエラー'}`, 'err');
+      toast('接続できませんでした。マイクの使用を許可してください');
+    }
+  };
+
+  comm.addEventListener('status', (e) => setConnected(e.detail.connected));
+
+  // ---------- 送信 ----------
+  let pending = 0;
+  function updateTxInfo(text) {
+    els.txinfo.classList.toggle('busy', pending > 0);
+    els.txinfo.textContent = text || (pending > 0 ? `送信中…（残り ${pending} 件）` : '\u00a0');
+  }
+
+  async function sendCmd(bytes, label) {
+    if (!comm.connected) { toast('先に「接続する」を押してください'); return false; }
+    // iPad で通知やアプリ切替のあと、音声が止まったままのことがあるので再開する
+    const ctx = comm.transport && comm.transport.audioCtx;
+    if (ctx && ctx.state !== 'running') {
+      try { await ctx.resume(); } catch (_) {}
+    }
+    pending++;
+    updateTxInfo();
+    log(`送信 ${label} [${bytes.join(', ')}]`, 'tx');
+    const t0 = performance.now();
+    let ok = false;
+    try {
+      ok = await comm.send(bytes);
+    } catch (err) {
+      log(`送信エラー: ${err.message}`, 'err');
+    }
+    pending--;
+    updateTxInfo(ok ? `「${label}」を送信しました（${((performance.now() - t0) / 1000).toFixed(2)}秒）` : '');
+    return ok;
+  }
+
+  els.btnHello.onclick = () => sendCmd(CMD.hello, '接続確認');
+
+  const LED_NAME = { 1: '赤', 2: '緑', 4: '青', 0: '消灯' };
+  for (const b of ledButtons) {
+    b.onclick = async () => {
+      const c = Number(b.dataset.color);
+      ledButtons.forEach((x) => x.classList.remove('sent'));
+      b.classList.add('sent');
+      await sendCmd(CMD.led(c), `LED ${LED_NAME[c]}`);
+    };
+  }
+
+  // ---------- 光センサ ----------
+  let measuring = false;
+  let lastValueAt = 0;
+  let count = 0, byteCount = 0;
+  const times = [];          // 受信時刻 (間隔の計算用)
+  const history = [];        // グラフ用
+  const HISTORY_LEN = 120;
+
+  els.btnStart.onclick = async () => {
+    measuring = true;
+    updateSensorState();
+    await sendCmd(CMD.start, '測定開始');
+  };
+  els.btnStop.onclick = async () => {
+    measuring = false;
+    updateSensorState();
+    await sendCmd(CMD.stop, '測定停止');
+  };
+
+  function updateSensorState() {
+    const fresh = performance.now() - lastValueAt < STALE_MS;
+    els.value.classList.toggle('stale', !fresh);
+    if (!comm.connected) els.sensorState.textContent = '未接続';
+    else if (measuring) els.sensorState.textContent = fresh ? '受信中' : '受信待ち…';
+    else els.sensorState.textContent = fresh ? '受信中（測定停止を送信済み）' : '測定していません';
+    if (!fresh) els.interval.textContent = '\u00a0';
+  }
+  setInterval(updateSensorState, 250);
+
+  function onSensorValue(v) {
+    const t = performance.now();
+    lastValueAt = t;
+    count++;
+    els.value.textContent = v;
+    els.bar.style.width = `${(v / SENSOR_MAX) * 100}%`;
+    els.statCount.textContent = count;
+    times.push(t);
+    if (times.length > 11) times.shift();
+    if (times.length >= 2) {
+      const avg = (times[times.length - 1] - times[0]) / (times.length - 1) / 1000;
+      els.interval.textContent = `約 ${avg.toFixed(2)} 秒ごと`;
+    }
+    history.push(v);
+    if (history.length > HISTORY_LEN) history.shift();
+    drawSpark();
+    updateSensorState();
+  }
+
+  // ---------- 受信 ----------
+  let prevByte = -1;
+  const rawList = [];
+  comm.addEventListener('byte', (e) => {
+    const v = e.detail.value;
+    byteCount++;
+    els.statBytes.textContent = byteCount;
+    rawList.unshift(v);
+    if (rawList.length > 30) rawList.pop();
+    els.raw.textContent = rawList.join(' ');
+
+    if (prevByte === SENSOR_HEAD) {
+      if (v <= SENSOR_MAX) {
+        log(`受信 光センサ [244, ${v}]`, 'rx');
+        onSensorValue(v);
+      } else {
+        log(`受信 [244, ${v}]（範囲外の値なので無視）`, 'err');
+      }
+      prevByte = -1;      // 組を使い切った
+      return;
+    }
+    if (v !== SENSOR_HEAD) log(`受信 ${v}（組になっていないバイト）`, 'err');
+    prevByte = v;
+  });
+
+  comm.addEventListener('frameError', (e) => {
+    els.statErr.textContent = e.detail.count;
+    els.statErrBox.classList.toggle('bad', e.detail.count > 0);
+    log(`ストップビット異常（累計 ${e.detail.count}）`, 'err');
+  });
+
+  // ---------- 入力レベル・しきい値 ----------
+  // スライダー 0〜100 → しきい値 0.001〜0.3 (対数)
+  const TH_MIN = 0.001, TH_MAX = 0.3;
+  const sliderToTh = (s) => TH_MIN * Math.pow(TH_MAX / TH_MIN, s / 100);
+  const thToSlider = (th) => 100 * Math.log(th / TH_MIN) / Math.log(TH_MAX / TH_MIN);
+  const levelToPct = (lv) => Math.max(0, Math.min(100, thToSlider(Math.max(lv, TH_MIN))));
+
+  function showThreshold() {
+    const th = FSK_CONFIG.rx.threshold;
+    els.thText.textContent = th.toFixed(3);
+    els.th.style.left = `calc(${levelToPct(th)}% - 1px)`;
+  }
+  els.thSlider.value = Math.round(thToSlider(FSK_CONFIG.rx.threshold));
+  showThreshold();
+  els.thSlider.oninput = () => {
+    const th = sliderToTh(Number(els.thSlider.value));
+    if (comm.transport.setThreshold) comm.transport.setThreshold(th);
+    else FSK_CONFIG.rx.threshold = th;
+    showThreshold();
+  };
+
+  const TONE_NAME = { 0: '0（1200Hz）', 1: '1（2200Hz）', '-1': '無音' };
+  comm.addEventListener('tone', (e) => {
+    const { tone, level } = e.detail;
+    els.lv.style.width = `${levelToPct(level)}%`;
+    els.lvText.textContent = level.toFixed(3);
+    els.toneText.textContent = TONE_NAME[tone] ?? tone;
+  });
+
+  // ---------- グラフ ----------
+  function drawSpark() {
+    const c = els.spark;
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = '#e6e9ef'; g.lineWidth = 1;
+    for (const y of [0.25, 0.5, 0.75]) { g.beginPath(); g.moveTo(0, h * y); g.lineTo(w, h * y); g.stroke(); }
+    if (history.length < 2) return;
+    const x = (i) => (i / (HISTORY_LEN - 1)) * w;
+    const y = (v) => h - 4 - (v / SENSOR_MAX) * (h - 8);
+    const off = HISTORY_LEN - history.length;
+    g.beginPath();
+    history.forEach((v, i) => { i === 0 ? g.moveTo(x(i + off), y(v)) : g.lineTo(x(i + off), y(v)); });
+    g.strokeStyle = '#2f6fde'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+    const last = history[history.length - 1];
+    g.fillStyle = '#2f6fde';
+    g.beginPath(); g.arc(x(HISTORY_LEN - 1), y(last), 3.5, 0, Math.PI * 2); g.fill();
+  }
+  window.addEventListener('resize', drawSpark);
+  drawSpark();
+
+  // ページを閉じる・別のアプリに切り替えるときは測定を止める (送れたら送る)
+  window.addEventListener('pagehide', () => {
+    if (measuring && comm.connected) { comm.send(CMD.stop); }
+  });
+
+  setConnected(false);
+  log(`準備できました（方式: ${comm.mode}）。「接続する」を押してマイクの使用を許可してください。`);
+</script>
+</body>
+</html>
