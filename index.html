@@ -89,6 +89,9 @@
   .led.blue { background: var(--blue); }
   .led.off { background: #4a5162; }
   .led.sent { outline: 4px solid rgba(0,0,0,.18); outline-offset: 2px; }
+  .prog { width: 100%; margin-top: 10px; padding: 16px 10px; font-size: 18px; font-weight: 800; color: #fff; background: #6b4fd8;
+    display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .prog small { font-size: 11px; font-weight: 500; opacity: .85; font-family: ui-monospace, Menlo, Consolas, monospace; }
   .txinfo { margin-top: 12px; font-size: 14px; color: var(--sub); min-height: 1.4em; }
   .txinfo.busy { color: var(--warn); font-weight: 700; }
 
@@ -162,8 +165,9 @@
         <button class="led blue"  data-color="4" disabled>青<small>[248,240,4]</small></button>
         <button class="led off"   data-color="0" disabled>消灯<small>[248,240,0]</small></button>
       </div>
+      <button id="btnProgram" class="prog" disabled>プログラム送信<small>[253,1,1,…] [253,1,2,…]（2パケット）</small></button>
       <div id="txinfo" class="txinfo">&nbsp;</div>
-      <p class="hint">1回の送信に約1.2秒かかります（19バイトのパケット約0.65秒＋間隔0.5秒）。続けて押した分は順番に送られます。</p>
+      <p class="hint">1パケットの送信に約1.2秒かかります（19バイトのパケット約0.65秒＋間隔0.5秒）。プログラム送信は2パケットで約2.3秒です。続けて押した分は順番に送られます。</p>
     </section>
 
     <!-- 入力レベル -->
@@ -200,7 +204,7 @@
 
 <script type="module">
   import { comm } from './js/comm/comm.js';
-  import { CONFIG as FSK_CONFIG } from './js/comm/fsk.js';
+  import { CONFIG as FSK_CONFIG, buildPackets } from './js/comm/fsk.js';
 
   window.comm = comm;   // 確認用 (開発者ツールから使える)
 
@@ -211,6 +215,14 @@
     stop:  [253, 7],          // 光センサの値の送信停止
     led: (c) => [248, 240, c],// LED: 赤1 緑2 青4 消灯0
   };
+  // プログラム送信のデータ (ブロックプログラム。先頭が230なので、ライブラリが16バイトずつに分けて
+  // [253, 1, ブロック番号] を付け、19バイトのパケット2つにして送る)
+  const PROGRAM = [230, 2, 130, 255, 0, 0, 4, 8, 130, 0, 255, 0, 4, 14, 130, 0, 0, 255, 4, 20, 231, 250];
+  // 送られるはずのパケット (確認用)
+  const PROGRAM_PACKETS = [
+    [253, 1, 1, 230, 2, 130, 255, 0, 0, 4, 8, 130, 0, 255, 0, 4, 14, 130, 0],
+    [253, 1, 2, 0, 255, 4, 20, 231, 250, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  ];
   const SENSOR_HEAD = 244;    // マイコン → iPad: [244, 値]
   const SENSOR_MAX = 99;      // 値は ADC÷41 なので 0〜99
   const STALE_MS = 1500;      // これ以上届かなければ「受信待ち」
@@ -223,7 +235,7 @@
     btnStart: $('btnStart'), btnStop: $('btnStop'),
     value: $('value'), bar: $('bar'), sensorState: $('sensorState'), interval: $('interval'),
     statCount: $('statCount'), statBytes: $('statBytes'), statErr: $('statErr'), statErrBox: $('statErrBox'),
-    txinfo: $('txinfo'), lv: $('lv'), th: $('th'), lvText: $('lvText'), toneText: $('toneText'),
+    txinfo: $('txinfo'), btnProgram: $('btnProgram'), lv: $('lv'), th: $('th'), lvText: $('lvText'), toneText: $('toneText'),
     thSlider: $('thSlider'), thText: $('thText'), raw: $('raw'), log: $('log'), spark: $('spark'), toast: $('toast'),
   };
   const ledButtons = [...document.querySelectorAll('.led')];
@@ -259,7 +271,7 @@
     els.status.classList.toggle('on', on);
     els.statusText.textContent = on ? '接続中' : '未接続';
     els.btnConnect.textContent = on ? '切断する' : '接続する';
-    for (const b of [els.btnHello, els.btnStart, els.btnStop, ...ledButtons]) b.disabled = !on;
+    for (const b of [els.btnHello, els.btnStart, els.btnStop, els.btnProgram, ...ledButtons]) b.disabled = !on;
     if (!on) { measuring = false; updateSensorState(); }
   }
 
@@ -289,7 +301,7 @@
     els.txinfo.textContent = text || (pending > 0 ? `送信中…（残り ${pending} 件）` : '\u00a0');
   }
 
-  async function sendCmd(bytes, label) {
+  async function sendCmd(bytes, label, opts = {}) {
     if (!comm.connected) { toast('先に「接続する」を押してください'); return false; }
     // iPad で通知やアプリ切替のあと、音声が止まったままのことがあるので再開する
     const ctx = comm.transport && comm.transport.audioCtx;
@@ -302,7 +314,7 @@
     const t0 = performance.now();
     let ok = false;
     try {
-      ok = await comm.send(bytes);
+      ok = await comm.send(bytes, opts);
     } catch (err) {
       log(`送信エラー: ${err.message}`, 'err');
     }
@@ -322,6 +334,15 @@
       await sendCmd(CMD.led(c), `LED ${LED_NAME[c]}`);
     };
   }
+
+  // プログラム送信
+  els.btnProgram.onclick = async () => {
+    const packets = buildPackets(PROGRAM);
+    packets.forEach((pk, i) => log(`  パケット${i + 1}/${packets.length} [${pk.join(', ')}]`, 'tx'));
+    await sendCmd(PROGRAM, 'プログラム送信', {
+      onProgress: (k, n) => updateTxInfo(`プログラム送信中… パケット ${k + 1} / ${n}`),
+    });
+  };
 
   // ---------- 光センサ ----------
   let measuring = false;
@@ -460,6 +481,14 @@
   window.addEventListener('pagehide', () => {
     if (measuring && comm.connected) { comm.send(CMD.stop); }
   });
+
+  // プログラムのパケットが指定どおりに組み立てられるか確認
+  {
+    const built = buildPackets(PROGRAM);
+    const same = JSON.stringify(built) === JSON.stringify(PROGRAM_PACKETS);
+    if (same) log('プログラム送信のパケット: 指定の2パケットと一致しています');
+    else log(`プログラム送信のパケットが指定と違います: ${JSON.stringify(built)}`, 'err');
+  }
 
   setConnected(false);
   log(`準備できました（方式: ${comm.mode}）。「接続する」を押してマイクの使用を許可してください。`);
